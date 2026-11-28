@@ -6,7 +6,7 @@ const ic=n=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></sv
 /* ===== Datos: localStorage (solo versión de prueba; importes en centavos enteros) =====
    S = {settings:{name,initial}, movs:[{id,type:'in'|'out',amount,desc,date,time,place,clientCat,cat,party,notes,created}], suppliers:[], clients:[]} */
 const KEY='mi-negocio-v1';
-function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&Array.isArray(d.movs))return Object.assign({settings:{name:'Mi negocio',initial:0},suppliers:[],clients:[]},d)}catch(e){}
+function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&Array.isArray(d.movs))return Object.assign({settings:{name:'Mi negocio',initial:0},suppliers:[],clients:[]},d)}catch(e){try{const raw=localStorage.getItem(KEY);if(raw)localStorage.setItem(KEY+'-danado',raw)}catch(x){}}
   return{settings:{name:'Mi negocio',initial:0},movs:[],suppliers:[],clients:[]}}
 let mem=false;try{localStorage.setItem('_t','1');localStorage.removeItem('_t')}catch(e){mem=true}
 let S=load();S.inv=S.inv||[];S.settings.goalHistory=S.settings.goalHistory||{};
@@ -22,53 +22,6 @@ let S=load();S.inv=S.inv||[];S.settings.goalHistory=S.settings.goalHistory||{};
 })();
 /* Si el navegador bloquea localStorage, los datos quedan en memoria y se avisa en pantalla */
 function save(){if(mem)return true;try{localStorage.setItem(KEY,JSON.stringify(S));return true}catch(e){toast('No se pudo guardar los cambios. Hacé una copia de seguridad.',1);return false}}
-
-/* ===== Datos de demo ===== */
-(function seedDemo(){
-  if(S.movs.length>0)return; // no pisar datos reales
-  const now=new Date();
-  const uid2=()=>Math.random().toString(36).slice(2)+Date.now().toString(36);
-  const rnd=(a,b)=>Math.floor(Math.random()*(b-a+1))+a;
-  const clients=['Maria','Lucas','Sofia','Carlos','Ana','Diego','Laura'];
-  const products_in=['Remera basica','Pantalon','Campera','Medias x3','Buzo','Short','Calza'];
-  const products_out=['Flete','Tela','Hilo','Bolsas','Estampado','Agujas','Transporte'];
-  const places=['Casa','Local','Envio','Mercado'];
-  function iso2(d){return d.getFullYear()+'-'+(d.getMonth()<9?'0':'')+(d.getMonth()+1)+'-'+(d.getDate()<10?'0':'')+d.getDate();}
-  const movs=[];
-  // Generar movimientos para los ultimos 24 meses
-  for(let m=23;m>=0;m--){
-    const base=new Date(now.getFullYear(),now.getMonth()-m,1);
-    const daysInMonth=new Date(base.getFullYear(),base.getMonth()+1,0).getDate();
-    const salesCount=rnd(8,22);
-    for(let s=0;s<salesCount;s++){
-      const day=rnd(1,daysInMonth);
-      const d=new Date(base.getFullYear(),base.getMonth(),day);
-      if(d>now)continue;
-      const isOut=Math.random()<0.25;
-      const amount=isOut?rnd(500,8000)*100:rnd(1500,25000)*100;
-      movs.push({
-        id:uid2(),
-        type:isOut?'out':'in',
-        amount,
-        desc:isOut?products_out[rnd(0,products_out.length-1)]:products_in[rnd(0,products_in.length-1)],
-        client:isOut?'':clients[rnd(0,clients.length-1)],
-        place:isOut?'':places[rnd(0,places.length-1)],
-        party:isOut?'Proveedor':'',
-        notes:'',
-        date:iso2(d),
-        time:'10:00',
-        created:d.getTime(),
-        items:[],xt:[]
-      });
-    }
-  }
-  S.movs=movs;
-  S.settings.initial=50000*100;
-  S.settings.goalOn=true;
-  S.settings.goal=200000*100; // meta $200.000
-  save();
-})();
-
 
 /* ===== Utilidades ===== */
 const $=s=>document.querySelector(s);
