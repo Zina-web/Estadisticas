@@ -299,7 +299,7 @@ function submitForm(f){if(busy)return;const fd=new FormData(f),d=Object.fromEntr
   if(id){const m=S.movs.find(x=>x.id===id);if(!m){busy=false;return toast('No se encontró el movimiento',1)}stk(m,1);Object.assign(m,rec);stk(m,-1)}
   else{const n=new Date();S.movs.push(Object.assign({id:uid(),type:f.dataset.type,time:pad(n.getHours())+':'+pad(n.getMinutes()),created:Date.now()},rec));stk(S.movs[S.movs.length-1],-1)}
   if(!save()){S=JSON.parse(before);busy=false;return}
-  closeForm();render();toast(id?'Cambios guardados':(o?'Gasto guardado':'Venta guardada'));setTimeout(()=>busy=false,400)}
+  closeForm();render();toast(id?'Cambios guardados':(o?'Gasto guardado':'Venta guardada'));syncGoal(true);setTimeout(()=>busy=false,400)}
 
 
 function openGoalHistory(){
@@ -388,7 +388,7 @@ document.addEventListener('click',e=>{if(e.target.id==='layer'){tryClose();retur
   else if(a==='copy'){const t=$('#ex');t.select();try{navigator.clipboard.writeText(t.value).then(()=>toast('Datos copiados'),()=>toast('Seleccionado: copialo manualmente'))}catch(x){toast('Seleccionado: copialo manualmente')}}
   else if(a==='import'){try{confirmImport(parseBackup($('#ex').value))}catch(x){toast('El texto no es una copia válida',1)}}
   else if(a==='restoreprev'){try{confirmImport(parseBackup(localStorage.getItem(KEY+'-antes')))}catch(x){toast('No se pudo leer la copia anterior',1)}}
-  else if(a==='importok'){if(pendingImp){const d=pendingImp,prev=JSON.stringify(S);pendingImp=null;closeSheet();try{localStorage.setItem(KEY+'-antes',prev)}catch(x){}S=d;if(save()){render();toast('Datos importados')}else{S=JSON.parse(prev);render()}}}
+  else if(a==='importok'){if(pendingImp){const d=pendingImp,prev=JSON.stringify(S);pendingImp=null;closeSheet();try{localStorage.setItem(KEY+'-antes',prev)}catch(x){}S=d;syncGoal(false);if(save()){render();toast('Datos importados')}else{S=JSON.parse(prev);render()}}}
   });
 $('#shade').addEventListener('click',e=>{if(e.target.id==='shade')closeSheet()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('#shade').hidden)closeSheet();else if(!$('#layer').hidden)tryClose()}});
@@ -401,7 +401,10 @@ document.addEventListener('submit',e=>{e.preventDefault();const f=e.target;
     if(g){const now=new Date(),ym=now.getFullYear()+'-'+(now.getMonth()<9?'0':'')+(now.getMonth()+1);
       S.settings.goalHistory=S.settings.goalHistory||{};
       /* Registrar el nuevo valor desde este mes en adelante (meses pasados no se tocan) */
-      S.settings.goalHistory[ym]=g;}
+      S.settings.goalHistory[ym]=g;
+      /* Al cambiar la meta se puede volver a festejar este mes; si ya está cumplida, se registra sin confeti */
+      if(S.settings.goalCelebrated)delete S.settings.goalCelebrated[ym];}
+    syncGoal(false);
     const ok=save();render();if(ok)toast(g?'Meta guardada':'Meta quitada')}});
 /* Sin zoom, sin menú de copiar/pegar fuera de los campos; filtro por día */
 document.addEventListener('gesturestart',e=>e.preventDefault());
@@ -430,6 +433,44 @@ document.addEventListener('input',e=>{if(e.target.id!=='q')return;U.q=e.target.v
 document.addEventListener('change',e=>{if(e.target.id==='bf'&&e.target.files[0]){const r=new FileReader();r.onload=()=>{$('#ex').value=String(r.result);$('[data-a="import"]').click()};r.onerror=()=>toast('No se pudo leer el archivo',1);r.readAsText(e.target.files[0]);e.target.value=''}});
 document.addEventListener('contextmenu',e=>{if(!e.target.closest('input,textarea'))e.preventDefault()});
 document.addEventListener('change',e=>{if(e.target.id==='sd'){U.sd=e.target.value;render()}else if(e.target.id==='cd'&&e.target.value){pushT();U.q='';U.lim=30;U.md=e.target.value;U.tab='mov';anim=true;render();scrollTo(0,0)}});
+/* ===== Confeti al cumplir la meta del mes (una sola vez por mes) ===== */
+function confetti(){
+  if(reduced)return;
+  const c=document.createElement('canvas'),dpr=window.devicePixelRatio||1,W=innerWidth,H=innerHeight;
+  c.width=W*dpr;c.height=H*dpr;
+  c.style.cssText='position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:9999';
+  document.body.appendChild(c);
+  const x=c.getContext('2d');x.scale(dpr,dpr);
+  const cols=['#0f4d3a','#1fa97a','#f5c542','#ff6b6b','#4dabf7','#b197fc'];
+  /* Caen desde arriba de la pantalla hasta abajo; cada pieza arranca a distinta altura fuera de vista */
+  const ps=Array.from({length:200},()=>({
+    x:Math.random()*W,y:-20-Math.random()*H*.9,
+    vy:2.5+Math.random()*3,sw:.4+Math.random()*1.1,
+    ph:Math.random()*6.28,vp:.03+Math.random()*.05,
+    w:7+Math.random()*6,h:4+Math.random()*5,
+    r:Math.random()*6.28,vr:(Math.random()-.5)*.2,
+    c:cols[Math.floor(Math.random()*cols.length)]}));
+  let last=performance.now();
+  (function f(t){
+    const dt=Math.min(2.5,(t-last)/16.67);last=t;
+    x.clearRect(0,0,W,H);let vivos=0;
+    ps.forEach(q=>{q.y+=q.vy*dt;q.ph+=q.vp*dt;q.x+=Math.sin(q.ph)*q.sw*dt;q.r+=q.vr*dt;
+      if(q.y>H+20)return;vivos++;
+      x.save();x.translate(q.x,q.y);x.rotate(q.r);x.scale(1,Math.cos(q.ph*1.7));x.fillStyle=q.c;x.fillRect(-q.w/2,-q.h/2,q.w,q.h);x.restore()});
+    if(vivos)requestAnimationFrame(f);else c.remove()})(last)}
+/* Si la meta del mes ya está cumplida y todavía no se festejó, la marca como festejada.
+   celebrate=true → además lanza el confeti (solo al cumplirla en el momento, no al abrir la app) */
+function syncGoal(celebrate){
+  const st=S.settings,g=st.goal||0;
+  if(!g||!st.goalOn)return;
+  const n=new Date(),ym=n.getFullYear()+'-'+pad(n.getMonth()+1);
+  const mg=(st.goalHistory&&st.goalHistory[ym])||g;
+  const v=sum(S.movs.filter(m=>inPer(m.date,'month')),'in');
+  st.goalCelebrated=st.goalCelebrated||{};
+  if(v>=mg&&!st.goalCelebrated[ym]){
+    st.goalCelebrated[ym]=true;save();
+    if(celebrate)confetti()}}
+syncGoal(false); /* al abrir la app: no festeja, solo registra si ya estaba cumplida */
 render();
 /* Instalación como app (PWA): registra el service worker si el navegador lo permite */
 try{if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))}catch(e){}
