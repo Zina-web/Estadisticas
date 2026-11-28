@@ -9,9 +9,66 @@ const KEY='mi-negocio-v1';
 function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&Array.isArray(d.movs))return Object.assign({settings:{name:'Mi negocio',initial:0},suppliers:[],clients:[]},d)}catch(e){}
   return{settings:{name:'Mi negocio',initial:0},movs:[],suppliers:[],clients:[]}}
 let mem=false;try{localStorage.setItem('_t','1');localStorage.removeItem('_t')}catch(e){mem=true}
-let S=load();S.inv=S.inv||[];
+let S=load();S.inv=S.inv||[];S.settings.goalHistory=S.settings.goalHistory||{};
+/* Si hay meta configurada pero sin historial, backfill todos los meses con movimientos */
+(function backfillGoalHistory(){
+  const g=S.settings.goal||0;
+  if(!g)return;
+  const gh=S.settings.goalHistory;
+  const months=new Set(S.movs.map(function(m){return m.date.slice(0,7)}));
+  const now=new Date();
+  months.add(now.getFullYear()+'-'+(now.getMonth()<9?'0':'')+(now.getMonth()+1));
+  months.forEach(function(ym){if(!gh[ym])gh[ym]=g;});
+})();
 /* Si el navegador bloquea localStorage, los datos quedan en memoria y se avisa en pantalla */
 function save(){if(mem)return true;try{localStorage.setItem(KEY,JSON.stringify(S));return true}catch(e){toast('No se pudo guardar los cambios. Hacé una copia de seguridad.',1);return false}}
+
+/* ===== Datos de demo ===== */
+(function seedDemo(){
+  if(S.movs.length>0)return; // no pisar datos reales
+  const now=new Date();
+  const uid2=()=>Math.random().toString(36).slice(2)+Date.now().toString(36);
+  const rnd=(a,b)=>Math.floor(Math.random()*(b-a+1))+a;
+  const clients=['Maria','Lucas','Sofia','Carlos','Ana','Diego','Laura'];
+  const products_in=['Remera basica','Pantalon','Campera','Medias x3','Buzo','Short','Calza'];
+  const products_out=['Flete','Tela','Hilo','Bolsas','Estampado','Agujas','Transporte'];
+  const places=['Casa','Local','Envio','Mercado'];
+  function iso2(d){return d.getFullYear()+'-'+(d.getMonth()<9?'0':'')+(d.getMonth()+1)+'-'+(d.getDate()<10?'0':'')+d.getDate();}
+  const movs=[];
+  // Generar movimientos para los ultimos 24 meses
+  for(let m=23;m>=0;m--){
+    const base=new Date(now.getFullYear(),now.getMonth()-m,1);
+    const daysInMonth=new Date(base.getFullYear(),base.getMonth()+1,0).getDate();
+    const salesCount=rnd(8,22);
+    for(let s=0;s<salesCount;s++){
+      const day=rnd(1,daysInMonth);
+      const d=new Date(base.getFullYear(),base.getMonth(),day);
+      if(d>now)continue;
+      const isOut=Math.random()<0.25;
+      const amount=isOut?rnd(500,8000)*100:rnd(1500,25000)*100;
+      movs.push({
+        id:uid2(),
+        type:isOut?'out':'in',
+        amount,
+        desc:isOut?products_out[rnd(0,products_out.length-1)]:products_in[rnd(0,products_in.length-1)],
+        client:isOut?'':clients[rnd(0,clients.length-1)],
+        place:isOut?'':places[rnd(0,places.length-1)],
+        party:isOut?'Proveedor':'',
+        notes:'',
+        date:iso2(d),
+        time:'10:00',
+        created:d.getTime(),
+        items:[],xt:[]
+      });
+    }
+  }
+  S.movs=movs;
+  S.settings.initial=50000*100;
+  S.settings.goalOn=true;
+  S.settings.goal=200000*100; // meta $200.000
+  save();
+})();
+
 
 /* ===== Utilidades ===== */
 const $=s=>document.querySelector(s);
@@ -60,9 +117,38 @@ function vsY(per){const nw0=new Date(),Y=nw0.getFullYear(),M=nw0.getMonth(),D=nw
   else{const r=Math.round((n-p)/p*1000)/10,a=Math.abs(r),s=(a>=100?String(Math.round(a)):(a%1?a.toFixed(1):String(a))).replace('.',',');
     if(r>0){tx=s+'% más que '+lb;c='var(--g2)';i=ic('up')}else if(r<0){tx=s+'% menos que '+lb;c='var(--r)';i=ic('down')}else tx='Igual que '+lb}
   return `<span style="display:inline-flex;align-items:center;justify-content:center;gap:4px;margin-top:8px;padding:4px 10px;border-radius:999px;background:var(--c);box-shadow:0 1px 3px rgba(0,0,0,.12);font-size:11px;font-weight:700;line-height:1.25;color:${c};text-align:left">${i.replace('<svg','<svg style="width:14px;height:14px;color:'+c+'"')}${tx}</span>`}
+function goalHistory(){
+  const g=S.settings.goal||0;
+  if(!g||!S.settings.goalOn)return '';
+  const months=[];
+  const now=new Date();
+  for(let i=5;i>=0;i--){
+    const d=new Date(now.getFullYear(),now.getMonth()-i,1);
+    const ym=d.getFullYear()+'-'+pad(d.getMonth()+1);
+    const label=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'][d.getMonth()]+' '+String(d.getFullYear()).slice(2);
+    const v=sum(S.movs.filter(m=>m.date.startsWith(ym)),'in');
+    if(v>0||i===0)months.push({label,v,pct:Math.round(v/g*100),ok:v>=g});
+  }
+  if(!months.length)return '';
+  return '<h2 class="sec" style="margin-top:20px">Mes a mes</h2><div class="card">'+months.map(function(m){return '<div class="ghr"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><span style="font-size:14px;font-weight:600">'+m.label+'</span><span style="font-size:13px;font-weight:700;color:'+(m.ok?'var(--g2)':'var(--m)')+'">'+m.pct+'%</span></div><div style="height:7px;border-radius:99px;background:var(--b);overflow:hidden"><div style="width:'+Math.min(100,m.pct)+'%;height:100%;background:'+(m.ok?'var(--g2)':'var(--rs)')+';border-radius:99px"></div></div><small style="color:var(--m)">'+fmt(m.v)+'</small></div>';}).join('')+'</div>';
+}
+
 /* Tarjeta de progreso de la meta mensual (solo si hay meta) */
-function goalCard(){const g=S.settings.goal||0;if(!g||!S.settings.goalOn)return '';const v=sum(S.movs.filter(m=>inPer(m.date,'month')),'in'),r=Math.round(v/g*100),ok=v>=g;
-  return `<div class="card" style="margin-top:12px"><div style="display:flex;justify-content:space-between;align-items:baseline"><b>Meta del mes</b><b style="color:${ok?'var(--g2)':'var(--t)'}">${r}%</b></div><div style="height:10px;border-radius:99px;background:var(--b);margin:10px 0 8px;overflow:hidden"><div class="gbar" style="width:${Math.min(100,r)}%;height:100%;background:var(--g2);border-radius:99px"></div></div><small style="color:var(--m)">${fmt(v)} de ${fmt(g)} · ${ok?'¡Meta cumplida!':'faltan '+fmt(g-v)}</small></div>`}
+function goalCard(){
+  const g=S.settings.goal||0;
+  if(!g||!S.settings.goalOn)return '';
+  const now2=new Date(),ym2=now2.getFullYear()+'-'+pad(now2.getMonth()+1);
+  const mg2=(S.settings.goalHistory&&S.settings.goalHistory[ym2])||g;
+  const v=sum(S.movs.filter(function(m){return inPer(m.date,'month')}),'in'),r=Math.round(v/mg2*100),ok=v>=mg2;
+
+  return '<div class="card" style="margin-top:12px">'
+    +'<div style="display:flex;justify-content:space-between;align-items:baseline"><b>Meta del mes</b><b style="color:'+(ok?'var(--g2)':'var(--t)')+'">'+r+'%</b></div>'
+    +'<div style="height:10px;border-radius:99px;background:var(--b);margin:10px 0 8px;overflow:hidden"><div class="gbar" style="width:'+Math.min(100,r)+'%;height:100%;background:var(--g2);border-radius:99px"></div></div>'
+    +'<div style="display:flex;justify-content:space-between;align-items:center">'
+    +'<small style="color:var(--m)">'+fmt(v)+' de '+fmt(mg2)+' · '+(ok?'¡Meta cumplida!':'faltan '+fmt(mg2-v))+'</small>'
+    +'<button class="link" style="font-size:13px;padding:4px 0" data-a="goalhistory">Mes a mes →</button>'
+    +'</div></div>';
+}
 function vHome(){const per=S.movs.filter(m=>inPer(m.date,U.hp)),list=sorted(S.movs.filter(m=>m.type===U.ht));
   const shown=list.slice(0,5);
   return `<h2 class="sec" style="margin:0 0 8px">Resumen total</h2>
@@ -215,6 +301,51 @@ function submitForm(f){if(busy)return;const fd=new FormData(f),d=Object.fromEntr
   if(!save()){S=JSON.parse(before);busy=false;return}
   closeForm();render();toast(id?'Cambios guardados':(o?'Gasto guardado':'Venta guardada'));setTimeout(()=>busy=false,400)}
 
+
+function openGoalHistory(){
+  const g=S.settings.goal||0;
+  if(!g||!S.settings.goalOn)return;
+  const months=[];
+  const now=new Date();
+  const gh=S.settings.goalHistory||{};
+  for(let i=0;i<=11;i++){
+    const d=new Date(now.getFullYear(),now.getMonth()-i,1);
+    const ym=d.getFullYear()+'-'+pad(d.getMonth()+1);
+    const label=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'][d.getMonth()]+' '+d.getFullYear();
+    const v=sum(S.movs.filter(function(m){return m.date.startsWith(ym)}),'in');
+    const mg=gh[ym]||g; /* meta de ese mes específico */
+    if(v>0||i===0)months.push({label,v,pct:Math.round(v/mg*100),ok:v>=mg,meta:mg,cur:i===0});
+  }
+  const rows=months.map(function(m){
+    return '<div style="padding:12px 0;border-bottom:1px solid var(--b)">'
+      +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:7px">'
+      +'<span style="font-size:14px;font-weight:600'+(m.cur?';color:var(--g2)':'')+'">'+m.label+(m.cur?' <small style="font-weight:400">· este mes</small>':'')+'</span>'
+      +'<span style="font-size:14px;font-weight:700;color:'+(m.ok?'var(--g2)':m.pct>=70?'var(--t)':'var(--m)')+'">'+m.pct+'%</span>'
+      +'</div>'
+      +'<div style="height:8px;border-radius:99px;background:var(--b);overflow:hidden">'
+      +'<div style="width:'+Math.min(100,m.pct)+'%;height:100%;background:'+(m.ok?'var(--g2)':'var(--rs)')+';border-radius:99px"></div>'
+      +'</div>'
+      +'<small style="color:var(--m);margin-top:4px;display:block">'+fmt(m.v)+' de '+fmt(m.meta)+'</small>'
+      +'</div>';
+  }).join('');
+  const empty='<div class="empty">'+ic('chart')+'<b>Sin datos todavía</b>Registrá ventas para ver tu evolución.</div>';
+  const s=$('#shade');
+  s.className='shade';
+  s.innerHTML='<div class="sheet" role="dialog" aria-modal="true" style="display:flex;flex-direction:column;max-height:85vh;border-radius:24px 24px 0 0;padding:0;overflow:hidden;animation:ghSlideUp .42s cubic-bezier(.22,.8,.22,1) both">'
+    +'<div style="padding:16px 18px 12px;border-bottom:1px solid var(--b);flex:none">'
+    +'<h3 style="margin:0">Historial de metas</h3>'
+    +'<small style="color:var(--m)">Meta mensual: '+fmt(g)+'</small>'
+    +'</div>'
+    +'<div style="overflow-y:auto;-webkit-overflow-scrolling:touch;flex:1;padding:0 18px">'
+    +(months.length?rows:empty)
+    +'</div>'
+    +'<div style="padding:12px 18px calc(12px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--b);flex:none">'
+    +'<button class="btn ghost" data-a="close" style="width:100%">Cerrar</button>'
+    +'</div>'
+    +'</div>';
+  s.hidden=false;
+}
+
 /* ===== Hojas: menú, detalle y confirmación ===== */
 function sheet(h,mid){const s=$('#shade');s.className='shade'+(mid?' mid':'');s.innerHTML=`<div class="sheet" role="dialog" aria-modal="true">${h}</div>`;s.hidden=false}
 const closeSheet=()=>{$('#shade').hidden=true;$('#shade').innerHTML=''};
@@ -247,6 +378,7 @@ document.addEventListener('click',e=>{if(e.target.id==='layer'){tryClose();retur
   else if(a==='itemdelok'){S.inv=S.inv.filter(x=>x.id!==id);const ok=save();closeSheet();render();if(ok)toast('Producto eliminado')}
   else if(a==='export'){try{const u=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'})),l=document.createElement('a');l.href=u;l.download='copia-zina-'+today()+'.json';document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);toast('Archivo guardado')}catch(x){toast('No se pudo guardar el archivo',1)}}
   else if(a==='file'){$('#bf').click()}else if(a==='more'){U.lim+=30;$('#ml').innerHTML=movList(movFiltered())}else if(a==='back')tryClose();else if(a==='discard'){closeSheet();closeForm()}else if(a==='bar'){document.querySelectorAll('.bk.sel').forEach(x=>x.classList.remove('sel'));b.classList.add('sel');$('#bi').innerHTML='<b style="color:var(--t)">'+esc(b.dataset.t)+'</b> · Ingresos <b style="color:var(--g2)">'+fmt(+b.dataset.i)+'</b> · Egresos <b style="color:var(--r)">'+fmt(+b.dataset.o)+'</b>'}
+  else if(a==='goalhistory')openGoalHistory();
   else if(a==='menu')menu(id);
   else if(a==='detail')detail(id);
   else if(a==='edit'){closeSheet();openForm(S.movs.find(x=>x.id===id).type,id)}
@@ -265,7 +397,12 @@ document.addEventListener('submit',e=>{e.preventDefault();const f=e.target;
   else if(f.id==='sf'){const i=parseMoney(f.initial.value||'0');if(isNaN(i)||i<0){$('#se').textContent='Ingresá un saldo válido (0 o más).';return}
     S.settings.initial=i;const ok=save();render();if(ok)toast('Saldo inicial guardado')}
   else if(f.id==='gf'){const g=parseMoney(f.goal.value||'0');if(isNaN(g)||g<0){$('#ge').textContent='Ingresá una meta válida (0 o más).';return}
-    S.settings.goal=g;const ok=save();render();if(ok)toast(g?'Meta guardada':'Meta quitada')}});
+    S.settings.goal=g;
+    if(g){const now=new Date(),ym=now.getFullYear()+'-'+(now.getMonth()<9?'0':'')+(now.getMonth()+1);
+      S.settings.goalHistory=S.settings.goalHistory||{};
+      /* Registrar el nuevo valor desde este mes en adelante (meses pasados no se tocan) */
+      S.settings.goalHistory[ym]=g;}
+    const ok=save();render();if(ok)toast(g?'Meta guardada':'Meta quitada')}});
 /* Sin zoom, sin menú de copiar/pegar fuera de los campos; filtro por día */
 document.addEventListener('gesturestart',e=>e.preventDefault());
 /* Efecto de toque tipo Android en botones */

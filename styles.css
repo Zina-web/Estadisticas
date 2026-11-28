@@ -143,3 +143,6 @@ textarea.box{min-height:110px;font-size:12px;font-family:ui-monospace,monospace}
 .tk{width:20px;height:20px;vertical-align:-4px;margin-right:6px;stroke-dasharray:24;stroke-dashoffset:24;animation:draw .4s .1s ease-out forwards}
 #toast{animation:pop .22s ease-out}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.tk{stroke-dashoffset:0}}
+
+.ghr{padding:10px 0;border-bottom:1px solid var(--b)}.ghr:last-child{border:0}
+@keyframes ghSlideUp{from{transform:translateY(100%);opacity:.4}to{transform:translateY(0);opacity:1}}
